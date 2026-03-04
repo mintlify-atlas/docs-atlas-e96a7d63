@@ -1,0 +1,208 @@
+{
+  "projectType": "infrastructure",
+  "projectName": "Argo CD",
+  "projectDescription": "Declarative GitOps continuous delivery tool for Kubernetes",
+  "theme": "aspen",
+  "primaryColor": "#EF7B4D",
+  "lightColor": "#F4927C",
+  "darkColor": "#C85A2C",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "core-concepts",
+              "architecture"
+            ]
+          },
+          {
+            "group": "Installation",
+            "pages": [
+              "installation/overview",
+              "installation/kubernetes",
+              "installation/high-availability",
+              "installation/core-mode"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/applications",
+              "features/sync-strategies",
+              "features/applicationsets",
+              "features/projects",
+              "features/notifications"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/repositories",
+              "configuration/clusters",
+              "configuration/declarative-setup",
+              "configuration/rbac",
+              "configuration/sso"
+            ]
+          },
+          {
+            "group": "Application Management",
+            "pages": [
+              "applications/creating-apps",
+              "applications/sync-options",
+              "applications/sync-waves",
+              "applications/resource-hooks",
+              "applications/health-checks",
+              "applications/tracking-strategies"
+            ]
+          },
+          {
+            "group": "ApplicationSet",
+            "pages": [
+              "applicationset/overview",
+              "applicationset/generators",
+              "applicationset/use-cases",
+              "applicationset/security"
+            ]
+          },
+          {
+            "group": "Manifest Sources",
+            "pages": [
+              "sources/kustomize",
+              "sources/helm",
+              "sources/jsonnet",
+              "sources/plain-yaml",
+              "sources/plugins"
+            ]
+          },
+          {
+            "group": "Operations",
+            "pages": [
+              "operations/disaster-recovery",
+              "operations/monitoring",
+              "operations/troubleshooting",
+              "operations/upgrading",
+              "operations/webhook-configuration"
+            ]
+          },
+          {
+            "group": "Security",
+            "pages": [
+              "security/overview",
+              "security/secrets-management",
+              "security/tls",
+              "security/signed-releases"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "CLI Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "cli/installation",
+              "cli/overview"
+            ]
+          },
+          {
+            "group": "Commands",
+            "pages": [
+              "cli/app",
+              "cli/appset",
+              "cli/cluster",
+              "cli/repo",
+              "cli/project",
+              "cli/admin",
+              "cli/account"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "api/overview",
+              "api/authentication"
+            ]
+          },
+          {
+            "group": "Resources",
+            "pages": [
+              "api/application",
+              "api/applicationset",
+              "api/appproject",
+              "api/cluster",
+              "api/repository"
+            ]
+          },
+          {
+            "group": "gRPC Services",
+            "pages": [
+              "api/grpc/application-service",
+              "api/grpc/applicationset-service",
+              "api/grpc/cluster-service",
+              "api/grpc/repository-service",
+              "api/grpc/account-service"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Developer Guide",
+        "groups": [
+          {
+            "group": "Contributing",
+            "pages": [
+              "developers/contributing",
+              "developers/development-environment",
+              "developers/architecture"
+            ]
+          },
+          {
+            "group": "Extending",
+            "pages": [
+              "developers/config-management-plugins",
+              "developers/custom-health-checks",
+              "developers/resource-actions",
+              "developers/ui-extensions"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "GitOps continuous delivery for Kubernetes",
+    "Multi-cluster application deployment and management",
+    "ApplicationSet controller for automated app generation",
+    "Automated sync with Git repositories",
+    "Support for Kustomize, Helm, Jsonnet, and plain YAML",
+    "Web UI and CLI for application management",
+    "SSO integration and RBAC",
+    "Notifications and webhooks",
+    "Resource health monitoring",
+    "Disaster recovery and backup"
+  ],
+  "publicApiSurface": [
+    "Application CRD (argoproj.io/v1alpha1)",
+    "ApplicationSet CRD (argoproj.io/v1alpha1)",
+    "AppProject CRD (argoproj.io/v1alpha1)",
+    "argocd CLI - app, cluster, repo, project commands",
+    "gRPC API - ApplicationService, ClusterService, RepositoryService",
+    "REST API - /api/v1/applications, /api/v1/clusters, /api/v1/repositories",
+    "Kubernetes manifests - install.yaml, namespace-install.yaml, core-install.yaml",
+    "argocd-server - API and UI server",
+    "argocd-application-controller - Application sync controller",
+    "argocd-repo-server - Repository operations",
+    "argocd-applicationset-controller - ApplicationSet automation"
+  ]
+}

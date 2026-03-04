@@ -1,0 +1,224 @@
+---
+title: Kustomize
+description: Deploy applications using Kustomize with Argo CD
+---
+
+Argo CD natively supports Kustomize for declarative configuration management. When a `kustomization.yaml` file is detected in your repository, Argo CD automatically uses Kustomize to render manifests.
+
+## Basic Application
+
+Define a Kustomize application in the declarative GitOps way:
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kustomize-example
+spec:
+  project: default
+  source:
+    path: examples/helloWorld
+    repoURL: 'https://github.com/kubernetes-sigs/kustomize'
+    targetRevision: HEAD
+  destination:
+    namespace: default
+    server: 'https://kubernetes.default.svc'
+```
+
+## Configuration Options
+
+<ParamField path="namePrefix" type="string">
+  Overrides the namePrefix in kustomization.yaml
+</ParamField>
+
+<ParamField path="nameSuffix" type="string">
+  Overrides the nameSuffix in kustomization.yaml
+</ParamField>
+
+<ParamField path="images" type="array">
+  List of Kustomize image overrides
+</ParamField>
+
+<ParamField path="replicas" type="array">
+  List of Kustomize replica overrides
+</ParamField>
+
+<ParamField path="commonLabels" type="object">
+  String map of additional labels to apply
+</ParamField>
+
+<ParamField path="commonAnnotations" type="object">
+  String map of additional annotations to apply
+</ParamField>
+
+<ParamField path="namespace" type="string">
+  Kubernetes resources namespace
+</ParamField>
+
+<ParamField path="patches" type="array">
+  List of Kustomize patches that support inline updates
+</ParamField>
+
+<ParamField path="components" type="array">
+  List of Kustomize components
+</ParamField>
+
+## Inline Patches
+
+Apply patches directly in the Application manifest without modifying repository files:
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kustomize-inline-guestbook
+  namespace: argocd
+spec:
+  destination:
+    namespace: test1
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    path: kustomize-guestbook
+    repoURL: https://github.com/argoproj/argocd-example-apps.git
+    targetRevision: master
+    kustomize:
+      patches:
+        - target:
+            kind: Deployment
+            name: guestbook-ui
+          patch: |-
+            - op: replace
+              path: /spec/template/spec/containers/0/ports/0/containerPort
+              value: 443
+```
+
+<Note>
+  Inline patches work well with ApplicationSets to dynamically customize applications per cluster without maintaining separate overlays.
+</Note>
+
+## Components
+
+Kustomize components encapsulate resources and patches together for modular configuration:
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: application-kustomize-components
+spec:
+  source:
+    path: examples/application-kustomize-components/base
+    repoURL: https://github.com/my-user/my-repo
+    targetRevision: main
+    kustomize:
+      components:
+        - ../component
+      ignoreMissingComponents: true
+```
+
+<ParamField path="ignoreMissingComponents" type="boolean">
+  Prevents kustomize from failing when components don't exist locally
+</ParamField>
+
+## Custom Kustomize Versions
+
+Configure multiple Kustomize versions and specify per application:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+  namespace: argocd
+data:
+  kustomize.path.v3.5.1: /custom-tools/kustomize_3_5_1
+  kustomize.path.v3.5.4: /custom-tools/kustomize_3_5_4
+```
+
+Then reference in your Application:
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: guestbook
+spec:
+  source:
+    repoURL: https://github.com/argoproj/argocd-example-apps.git
+    targetRevision: HEAD
+    path: kustomize-guestbook
+    kustomize:
+      version: v3.5.4
+```
+
+## Build Options
+
+Provide build options to `kustomize build`:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+  namespace: argocd
+data:
+  kustomize.buildOptions: --load-restrictor LoadRestrictionsNone
+  kustomize.buildOptions.v4.4.0: --output /tmp
+```
+
+## Environment Variables
+
+Enable environment variable substitution in annotations:
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: guestbook-app
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    namespace: demo
+    server: https://kubernetes.default.svc
+  source:
+    path: kustomize-guestbook
+    repoURL: https://github.com/argoproj/argocd-example-apps
+    targetRevision: HEAD
+    kustomize:
+      commonAnnotationsEnvsubst: true
+      commonAnnotations:
+        app-source: ${ARGOCD_APP_NAME}
+```
+
+<Tip>
+  Use build environment variables to access context like `ARGOCD_APP_NAME`, `ARGOCD_APP_NAMESPACE`, and `ARGOCD_APP_REVISION`.
+</Tip>
+
+## Setting Namespace
+
+Use `spec.source.kustomize.namespace` to set namespaces directly with Kustomize:
+
+```yaml
+spec:
+  source:
+    kustomize:
+      namespace: my-namespace
+```
+
+<Warning>
+  If both `spec.destination.namespace` and `spec.source.kustomize.namespace` are set, Argo CD will use the Kustomize namespace value.
+</Warning>
+
+## Private Remote Bases
+
+Remote bases inherit credentials from the Application's repository configuration. They must use the same credentials to work properly.
+
+## CLI Usage
+
+Set Kustomize version via CLI:
+
+```bash
+argocd app set <appName> --kustomize-version v3.5.4
+```

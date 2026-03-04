@@ -1,0 +1,439 @@
+---
+title: Config Management Plugins
+description: Extend Argo CD with custom config management tools using plugins
+---
+
+## Overview
+
+Argo CD natively supports Helm, Jsonnet, and Kustomize. For other config management tools or unsupported features, you can create Config Management Plugins (CMPs).
+
+The repo server delegates manifest building to plugins when configured correctly.
+
+<Warning>
+**Security Considerations**
+
+Plugins are granted trust in the Argo CD system. Administrators should:
+- Only install plugins from trusted sources
+- Audit plugins for security risks
+- Implement plugins securely with proper input sanitization
+</Warning>
+
+## Plugin Installation
+
+### Sidecar Architecture
+
+Plugins run as sidecars to the repo-server, providing isolation and flexibility.
+
+<Steps>
+  <Step title="Write Plugin Configuration">
+    Create a `ConfigManagementPlugin` manifest:
+
+    ```yaml
+    apiVersion: argoproj.io/v1alpha1
+    kind: ConfigManagementPlugin
+    metadata:
+      name: my-plugin
+    spec:
+      version: v1.0
+      init:
+        command: [sh]
+        args: [-c, 'echo "Initializing..."']
+      generate:
+        command: [sh, -c]
+        args:
+          - |
+            echo '{"kind": "ConfigMap", "apiVersion": "v1", 
+                   "metadata": {"name": "$ARGOCD_APP_NAME", 
+                   "namespace": "$ARGOCD_APP_NAMESPACE"}}'
+      discover:
+        fileName: "./subdir/s*.yaml"
+    ```
+
+    <Note>
+    While this looks like a Kubernetes object, it's not a custom resource—it just follows Kubernetes-style conventions.
+    </Note>
+  </Step>
+
+  <Step title="Place Configuration in Sidecar">
+    The plugin config must be at `/home/argocd/cmp-server/config/plugin.yaml`.
+
+    **Option 1: Bake into Image**
+    ```dockerfile
+    WORKDIR /home/argocd/cmp-server/config/
+    COPY plugin.yaml ./
+    ```
+
+    **Option 2: Mount from ConfigMap**
+    ```yaml
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: my-plugin-config
+    data:
+      plugin.yaml: |
+        apiVersion: argoproj.io/v1alpha1
+        kind: ConfigManagementPlugin
+        metadata:
+          name: my-plugin
+        spec:
+          version: v1.0
+          generate:
+            command: [sh, -c, 'echo "..."']
+    ```
+  </Step>
+
+  <Step title="Register Plugin Sidecar">
+    Patch argocd-repo-server deployment:
+
+    ```yaml
+    containers:
+    - name: my-plugin
+      command: [/var/run/argocd/argocd-cmp-server]
+      image: ubuntu
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+      volumeMounts:
+        - mountPath: /var/run/argocd
+          name: var-files
+        - mountPath: /home/argocd/cmp-server/plugins
+          name: plugins
+        - mountPath: /home/argocd/cmp-server/config/plugin.yaml
+          subPath: plugin.yaml
+          name: my-plugin-config
+        - mountPath: /tmp
+          name: cmp-tmp
+    volumes:
+    - configMap:
+        name: my-plugin-config
+      name: my-plugin-config
+    - emptyDir: {}
+      name: cmp-tmp
+    ```
+
+    <Warning>
+    **Critical Requirements:**
+    1. Use `/var/run/argocd/argocd-cmp-server` as entrypoint
+    2. Run as user 999
+    3. Config file at `/home/argocd/cmp-server/config/plugin.yaml`
+    4. Use separate `/tmp` volume (not shared with repo-server)
+    </Warning>
+  </Step>
+</Steps>
+
+## Plugin Configuration
+
+### Discovery Rules
+
+Plugins use discovery rules to match Applications:
+
+<Tabs>
+  <Tab title="fileName (glob)">
+    ```yaml
+    discover:
+      fileName: "./subdir/s*.yaml"
+    ```
+    Uses [filepath.Glob](https://pkg.go.dev/path/filepath#Glob) pattern matching.
+  </Tab>
+  <Tab title="find.glob (nested)">
+    ```yaml
+    discover:
+      find:
+        glob: "**/Chart.yaml"
+    ```
+    Supports double-star for nested directories.
+  </Tab>
+  <Tab title="find.command">
+    ```yaml
+    discover:
+      find:
+        command: [sh, -c, 'find . -name env.yaml']
+    ```
+    Must exit with status 0 and produce non-empty stdout.
+  </Tab>
+</Tabs>
+
+<Note>
+If discovery config is omitted, the plugin won't match any Application automatically but can still be invoked explicitly by name.
+</Note>
+
+### Generate Command
+
+The `generate` command must print valid Kubernetes YAML or JSON to stdout:
+
+```yaml
+generate:
+  command: [sh, -c]
+  args:
+    - |
+      # Generate Kubernetes manifests
+      kustomize build . | \
+      sed "s/\${ENV}/$ARGOCD_ENV_ENV/g"
+```
+
+<Tip>
+**Debugging Tips:**
+- Write log messages to stderr (always displayed)
+- Avoid printing sensitive information to stderr (visible in UI)
+- Exit with non-zero code on errors
+</Tip>
+
+### Init Command
+
+Runs before generate, useful for setup:
+
+```yaml
+init:
+  command: [sh]
+  args:
+    - -c
+    - |
+      helm dependency update
+      npm install
+```
+
+### Parameters
+
+Define UI parameters for your plugin:
+
+```yaml
+parameters:
+  static:
+    - name: string-param
+      title: Description of the string param
+      tooltip: Tooltip shown on hover
+      required: false
+      itemType: "string"
+      collectionType: "string"
+      string: default-string-value
+    - name: array-param
+      array: [default, items]
+      collectionType: array
+    - name: map-param
+      map:
+        some: value
+      collectionType: map
+  dynamic:
+    command: [echo, '[{"name": "example-param", "string": "default"}]']
+```
+
+## Environment Variables
+
+Plugin commands have access to:
+
+<AccordionGroup>
+  <Accordion title="System Environment Variables">
+    Variables from the sidecar container environment.
+  </Accordion>
+
+  <Accordion title="Standard Build Variables">
+    - `ARGOCD_APP_NAME` - Application name
+    - `ARGOCD_APP_NAMESPACE` - Application namespace
+    - `ARGOCD_APP_REVISION` - Git revision
+    - `ARGOCD_APP_SOURCE_REPO_URL` - Repository URL
+    - `ARGOCD_APP_SOURCE_PATH` - Path in repository
+    - `KUBE_VERSION` - Target Kubernetes version
+    - `KUBE_API_VERSIONS` - Available API versions
+  </Accordion>
+
+  <Accordion title="Application Environment Variables">
+    User-supplied variables (prefixed with `ARGOCD_ENV_`):
+
+    ```yaml
+    apiVersion: argoproj.io/v1alpha1
+    kind: Application
+    spec:
+      source:
+        plugin:
+          env:
+            - name: FOO
+              value: bar
+    ```
+
+    Available as `$ARGOCD_ENV_FOO`
+  </Accordion>
+
+  <Accordion title="Application Parameters">
+    Available as JSON in `ARGOCD_APP_PARAMETERS` and as individual env vars:
+
+    ```yaml
+    parameters:
+      - name: values-files
+        array: [values-dev.yaml]
+      - name: image-tag
+        string: v1.2.3
+    ```
+
+    Results in:
+    - `PARAM_VALUES_FILES_0=values-dev.yaml`
+    - `PARAM_IMAGE_TAG=v1.2.3`
+  </Accordion>
+</AccordionGroup>
+
+<Warning>
+**Sanitize User Input**
+
+Always escape user input to prevent malicious input from causing unwanted behavior.
+</Warning>
+
+## Using Plugins in Applications
+
+### Auto-Discovery
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: guestbook
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/argoproj/argocd-example-apps.git
+    targetRevision: HEAD
+    path: guestbook
+    plugin: {}  # Auto-discover based on discovery rules
+```
+
+### Explicit Plugin Name
+
+```yaml
+source:
+  plugin:
+    name: my-plugin-v1.0  # Format: <name>-<version> or just <name>
+    env:
+      - name: FOO
+        value: bar
+    parameters:
+      - name: values-files
+        array: [values-dev.yaml]
+```
+
+## Advanced Configuration
+
+### Preserve File Mode
+
+<Warning>
+Only enable if you trust the plugin—executable permissions could be a security risk.
+</Warning>
+
+```yaml
+spec:
+  preserveFileMode: true
+```
+
+### Provide Git Credentials
+
+<Warning>
+Enable only for trusted plugins—credentials used to clone the source repo will be shared.
+</Warning>
+
+```yaml
+spec:
+  provideGitCreds: true
+```
+
+Credentials are provided via Git's `ASKPASS` method through a socket shared between containers.
+
+### Timeout Configuration
+
+CMP commands respect timeouts:
+
+1. `server.repo.server.timeout.seconds` in argocd-cmd-params-cm (default: 60s)
+2. `ARGOCD_EXEC_TIMEOUT` on CMP sidecar (default: 90s)
+3. `ARGOCD_EXEC_FATAL_TIMEOUT` for forceful termination
+
+<Tip>
+If your plugin takes longer than 60s, increase both timeouts:
+
+```yaml
+# In argocd-cmd-params-cm
+server.repo.server.timeout.seconds: "180"
+
+# In CMP sidecar
+env:
+  - name: ARGOCD_EXEC_TIMEOUT
+    value: "180"
+```
+</Tip>
+
+## Debugging
+
+<Steps>
+  <Step title="Enable Debug Logging">
+    Set `--loglevel=info` on the sidecar to see stderr output:
+
+    ```yaml
+    command: [/var/run/argocd/argocd-cmp-server, --loglevel=info]
+    ```
+  </Step>
+  <Step title="Check Sidecar Status">
+    ```bash
+    kubectl get pod -l app.kubernetes.io/component=repo-server -n argocd
+    ```
+
+    Should show 2/2 containers running.
+  </Step>
+  <Step title="View Logs">
+    ```bash
+    kubectl logs -n argocd deployment/argocd-repo-server -c my-plugin
+    ```
+  </Step>
+  <Step title="Hard Refresh">
+    CMP errors are cached in Redis. Always do a "Hard Refresh" in the UI when testing.
+  </Step>
+</Steps>
+
+<Accordion title="Common Errors">
+  | Error | Cause |
+  |-------|-------|
+  | `no matches for kind "ConfigManagementPlugin"` | Trying to create CMP as a CRD (removed in v2.8). Use sidecar method instead. |
+  | `plugin not found` | Plugin name mismatch or discovery rules don't match |
+  | `timeout exceeded` | Command takes too long—increase timeout settings |
+</Accordion>
+
+## Example Plugins
+
+Check out the [example plugins](https://github.com/argoproj/argo-cd/tree/master/examples/plugins) repository for:
+
+- Helm with custom value injection
+- Kustomize with additional transformations
+- Custom templating engines
+- Multi-tool pipelines
+
+## Migration from argocd-cm
+
+<Warning>
+Configuring plugins in argocd-cm ConfigMap was deprecated in v2.4 and removed in v2.8.
+</Warning>
+
+<Steps>
+  <Step title="Convert ConfigMap Entry">
+    Transform your plugin config to the new format (see examples above).
+  </Step>
+  <Step title="Add Discovery Rules">
+    Add discovery rules or update Application manifests with explicit plugin names.
+  </Step>
+  <Step title="Verify Tool Access">
+    Ensure your sidecar image includes all tools your plugin needs.
+  </Step>
+  <Step title="Test and Deploy">
+    Test with a few Applications before migrating all of them.
+  </Step>
+</Steps>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Custom Health Checks" icon="heart-pulse" href="/developers/custom-health-checks">
+    Add health checks for custom resources
+  </Card>
+  <Card title="Resource Actions" icon="bolt" href="/developers/resource-actions">
+    Define custom actions for resources
+  </Card>
+  <Card title="UI Extensions" icon="puzzle-piece" href="/developers/ui-extensions">
+    Extend the web interface
+  </Card>
+  <Card title="Example Plugins" icon="github" href="https://github.com/argoproj/argo-cd/tree/master/examples/plugins">
+    View plugin examples
+  </Card>
+</CardGroup>

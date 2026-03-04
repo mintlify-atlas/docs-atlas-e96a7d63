@@ -1,0 +1,430 @@
+---
+title: Monitoring
+description: Prometheus metrics, dashboards, and monitoring strategies for Argo CD
+---
+
+Argo CD exposes comprehensive Prometheus metrics across all components to monitor performance, health, and operational status.
+
+## Metrics Endpoints
+
+Each Argo CD component exposes metrics on dedicated ports:
+
+<CardGroup cols={2}>
+  <Card title="Application Controller" icon="server">
+    **Endpoint**: `argocd-metrics:8082/metrics`
+    
+    Monitors application reconciliation, cluster connections, and sync operations.
+  </Card>
+  
+  <Card title="API Server" icon="globe">
+    **Endpoint**: `argocd-server-metrics:8083/metrics`
+    
+    Tracks API requests, authentication, and user activity.
+  </Card>
+  
+  <Card title="Repo Server" icon="code-branch">
+    **Endpoint**: `argocd-repo-server:8084/metrics`
+    
+    Measures Git operations, manifest generation, and caching.
+  </Card>
+  
+  <Card title="ApplicationSet Controller" icon="layer-group">
+    **Endpoint**: `argocd-applicationset-controller:8085/metrics`
+    
+    Monitors ApplicationSet reconciliation and generation.
+  </Card>
+</CardGroup>
+
+## Key Metrics by Component
+
+### Application Controller Metrics
+
+The controller exposes metrics about application state and cluster management.
+
+<AccordionGroup>
+  <Accordion title="Application Health & Sync Status">
+    **`argocd_app_info`** (gauge)
+    - Labels: `name`, `namespace`, `project`, `sync_status`, `health_status`, `dest_server`
+    - Information about applications including sync and health status
+    
+    ```promql
+    # Count applications by health status
+    count by (health_status) (argocd_app_info)
+    
+    # Applications out of sync
+    argocd_app_info{sync_status="OutOfSync"}
+    ```
+  </Accordion>
+  
+  <Accordion title="Application Performance">
+    **`argocd_app_reconcile`** (histogram)
+    - Application reconciliation performance in seconds
+    - Use to identify slow reconciliation
+    
+    ```promql
+    # 95th percentile reconciliation time
+    histogram_quantile(0.95, 
+      rate(argocd_app_reconcile_bucket[5m])
+    )
+    ```
+    
+    **`argocd_app_k8s_request_total`** (counter)
+    - Number of Kubernetes API requests per application
+    - High values may indicate performance issues
+  </Accordion>
+  
+  <Accordion title="Cluster Metrics">
+    **`argocd_cluster_info`** (gauge)
+    - Information about managed clusters
+    - Labels: `name`, `server`, `version`
+    
+    **`argocd_cluster_connection_status`** (gauge)
+    - Cluster connection health (1 = healthy, 0 = unhealthy)
+    
+    ```promql
+    # Disconnected clusters
+    argocd_cluster_connection_status{status="Unhealthy"} == 1
+    ```
+    
+    **`argocd_cluster_api_resource_objects`** (gauge)
+    - Number of cached Kubernetes resources
+    
+    **`argocd_cluster_cache_age_seconds`** (gauge)
+    - Age of cluster cache data
+  </Accordion>
+  
+  <Accordion title="Sync Operations">
+    **`argocd_app_sync_total`** (counter)
+    - Counter for application sync history
+    - Labels: `name`, `namespace`, `phase`, `project`
+    
+    **`argocd_app_sync_duration_seconds_total`** (counter)
+    - Total time spent syncing applications
+    
+    ```promql
+    # Sync success rate
+    rate(argocd_app_sync_total{phase="Succeeded"}[5m]) /
+    rate(argocd_app_sync_total[5m])
+    ```
+  </Accordion>
+</AccordionGroup>
+
+### Repo Server Metrics
+
+Metrics for Git operations and manifest generation.
+
+<Accordion title="Git Operations">
+  **`argocd_git_request_total`** (counter)
+  - Number of Git requests performed
+  - Labels: `repo`, `request_type` (ls-remote, fetch)
+  
+  **`argocd_git_request_duration_seconds`** (histogram)
+  - Git request duration
+  
+  **`argocd_git_fetch_fail_total`** (counter)
+  - Number of failed Git fetch operations
+  
+  ```promql
+  # Git fetch error rate by repo
+  rate(argocd_git_fetch_fail_total[5m])
+  ```
+</Accordion>
+
+<Accordion title="Repository Cache">
+  **`argocd_repo_pending_request_total`** (gauge)
+  - Number of pending requests requiring repository lock
+  - High values indicate repository contention
+  
+  ```promql
+  # Alert on high pending requests
+  argocd_repo_pending_request_total > 10
+  ```
+</Accordion>
+
+### API Server Metrics
+
+<Accordion title="gRPC & REST API">
+  **`grpc_server_handled_total`** (counter)
+  - Total RPCs completed on the server
+  - Labels: `grpc_code`, `grpc_method`, `grpc_service`
+  
+  **`argocd_login_request_total`** (counter)
+  - Number of login requests
+  
+  ```promql
+  # Failed login attempts
+  rate(argocd_login_request_total{status="failed"}[5m])
+  ```
+</Accordion>
+
+<Warning>
+For gRPC metrics to appear, set the environment variable `ARGOCD_ENABLE_GRPC_TIME_HISTOGRAM=true`. Note that this metric is expensive to query and store.
+</Warning>
+
+## Prometheus ServiceMonitor Configuration
+
+For Prometheus Operator, deploy ServiceMonitors to automatically scrape metrics:
+
+<CodeGroup>
+```yaml Application Controller
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: argocd-metrics
+  namespace: argocd
+  labels:
+    release: prometheus-operator
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-metrics
+  endpoints:
+    - port: metrics
+```
+
+```yaml API Server
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: argocd-server-metrics
+  namespace: argocd
+  labels:
+    release: prometheus-operator
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-server-metrics
+  endpoints:
+    - port: metrics
+```
+
+```yaml Repo Server
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: argocd-repo-server-metrics
+  namespace: argocd
+  labels:
+    release: prometheus-operator
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-repo-server
+  endpoints:
+    - port: metrics
+```
+
+```yaml ApplicationSet Controller
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: argocd-applicationset-controller-metrics
+  namespace: argocd
+  labels:
+    release: prometheus-operator
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-applicationset-controller
+  endpoints:
+    - port: metrics
+```
+</CodeGroup>
+
+<Note>
+Replace `release: prometheus-operator` with the label selected by your Prometheus installation.
+</Note>
+
+## Grafana Dashboards
+
+Argo CD provides an official Grafana dashboard for visualizing metrics.
+
+### Installing the Dashboard
+
+<Steps>
+  <Step title="Download dashboard JSON">
+    Get the official dashboard from the Argo CD repository:
+    
+    ```bash
+    curl -o argocd-dashboard.json \
+      https://raw.githubusercontent.com/argoproj/argo-cd/master/examples/dashboard.json
+    ```
+  </Step>
+  
+  <Step title="Import to Grafana">
+    1. Navigate to Grafana UI
+    2. Click **+** → **Import**
+    3. Upload `argocd-dashboard.json`
+    4. Select Prometheus datasource
+    5. Click **Import**
+  </Step>
+  
+  <Step title="View live dashboard">
+    Access the dashboard at: [https://grafana.apps.argoproj.io](https://grafana.apps.argoproj.io) (demo instance)
+  </Step>
+</Steps>
+
+### Dashboard Panels
+
+The official dashboard includes:
+
+- **Application Health**: Count by health status (Healthy, Progressing, Degraded, Missing)
+- **Application Sync Status**: Count by sync status (Synced, OutOfSync)
+- **Reconciliation Performance**: Histogram of reconciliation times
+- **Git Fetch Operations**: Rate and duration of Git operations
+- **Cluster Connections**: Status of managed cluster connections
+- **API Request Rate**: gRPC and REST API request rates
+- **Redis Operations**: Cache hit rates and operation counts
+
+## Alerting Rules
+
+Recommended Prometheus alerting rules:
+
+```yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: argocd-alerts
+  namespace: argocd
+spec:
+  groups:
+  - name: argocd
+    interval: 30s
+    rules:
+    - alert: ArgoCDAppUnhealthy
+      expr: argocd_app_info{health_status="Degraded"} == 1
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "ArgoCD Application {{ $labels.name }} is unhealthy"
+        description: "Application {{ $labels.name }} in project {{ $labels.project }} has been Degraded for more than 5 minutes."
+    
+    - alert: ArgoCDAppOutOfSync
+      expr: argocd_app_info{sync_status="OutOfSync"} == 1
+      for: 15m
+      labels:
+        severity: warning
+      annotations:
+        summary: "ArgoCD Application {{ $labels.name }} is out of sync"
+        description: "Application {{ $labels.name }} has been OutOfSync for more than 15 minutes."
+    
+    - alert: ArgoCDClusterDisconnected
+      expr: argocd_cluster_connection_status == 0
+      for: 5m
+      labels:
+        severity: critical
+      annotations:
+        summary: "ArgoCD cluster {{ $labels.name }} is disconnected"
+        description: "Cluster {{ $labels.name }} at {{ $labels.server }} has been disconnected for more than 5 minutes."
+    
+    - alert: ArgoCDRepoServerHighPendingRequests
+      expr: argocd_repo_pending_request_total > 50
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "ArgoCD Repo Server has high pending requests"
+        description: "Repo server has {{ $value }} pending requests, indicating potential performance issues."
+    
+    - alert: ArgoCDGitFetchFailures
+      expr: rate(argocd_git_fetch_fail_total[5m]) > 0.1
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "ArgoCD Git fetch failures detected"
+        description: "Git fetch operations are failing at rate of {{ $value | humanize }} per second for repo {{ $labels.repo }}."
+    
+    - alert: ArgoCDReconciliationSlow
+      expr: |
+        histogram_quantile(0.95, 
+          rate(argocd_app_reconcile_bucket[5m])
+        ) > 60
+      for: 10m
+      labels:
+        severity: warning
+      annotations:
+        summary: "ArgoCD reconciliation is slow"
+        description: "95th percentile reconciliation time is {{ $value | humanize }}s, exceeding 60s threshold."
+```
+
+## Advanced Monitoring Features
+
+### Exposing Application Labels as Metrics
+
+Enable custom application labels in metrics for team-based routing:
+
+```yaml
+containers:
+- command:
+  - argocd-application-controller
+  - --metrics-application-labels
+  - team-name
+  - --metrics-application-labels
+  - business-unit
+```
+
+Result:
+```
+argocd_app_labels{label_business_unit="bu-id-1",label_team_name="my-team",name="my-app-1",namespace="argocd",project="important-project"} 1
+```
+
+### Metrics Cache Expiration
+
+For environments with frequent application creation/deletion, configure cache expiration:
+
+```yaml
+containers:
+- command:
+  - argocd-application-controller
+  - --metrics-cache-expiration=24h0m0s
+```
+
+### CPU/Memory Profiling
+
+Enable profiling endpoints for performance troubleshooting:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cmd-params-cm
+  namespace: argocd
+data:
+  controller.profile.enabled: "true"
+  server.profile.enabled: "true"
+  reposerver.profile.enabled: "true"
+```
+
+Access profiling data:
+```bash
+kubectl port-forward svc/argocd-metrics 8082:8082
+go tool pprof http://localhost:8082/debug/pprof/heap
+```
+
+## Monitoring Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Set Baselines" icon="chart-line">
+    Establish baseline metrics for reconciliation times, sync rates, and API request patterns during normal operations.
+  </Card>
+  
+  <Card title="Alert Tuning" icon="bell">
+    Tune alert thresholds based on your environment to reduce false positives while catching real issues.
+  </Card>
+  
+  <Card title="Dashboard Review" icon="eye">
+    Regularly review dashboards to identify trends and potential capacity issues before they impact users.
+  </Card>
+  
+  <Card title="Metric Cardinality" icon="database">
+    Monitor metric cardinality, especially with custom labels, to avoid overwhelming Prometheus storage.
+  </Card>
+</CardGroup>
+
+## Related Resources
+
+- [Troubleshooting](/operations/troubleshooting)
+- [High Availability](/operations/high-availability)
+- [Performance Tuning](/operations/upgrading)

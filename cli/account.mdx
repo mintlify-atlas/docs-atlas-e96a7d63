@@ -1,0 +1,604 @@
+---
+title: argocd account
+description: Manage Argo CD user accounts, passwords, and authentication tokens
+---
+
+The `argocd account` command manages user account settings, including passwords, tokens, and permissions.
+
+## Quick Examples
+
+```bash
+# List all accounts
+argocd account list
+
+# Update current user's password
+argocd account update-password
+
+# Check permissions
+argocd account can-i sync applications '*'
+
+# Get user information
+argocd account get-user-info
+```
+
+## Subcommands
+
+### list
+
+List all user accounts.
+
+```bash
+# List all accounts
+argocd account list
+
+# List as JSON
+argocd account list -o json
+
+# List as YAML
+argocd account list -o yaml
+```
+
+**Output:**
+
+```
+NAME       ENABLED  CAPABILITIES
+admin      true     login, apiKey
+ci-user    true     apiKey
+read-only  true     login
+```
+
+### get
+
+Get account details.
+
+```bash
+# Get specific account
+argocd account get admin
+
+# Get current account
+argocd account get-user-info
+
+# Get as JSON
+argocd account get admin -o json
+```
+
+**Output:**
+
+```
+Name:         admin
+Enabled:      true
+Capabilities: login, apiKey
+Tokens:       3
+```
+
+### get-user-info
+
+Get information about the currently logged-in user.
+
+```bash
+# Get current user info
+argocd account get-user-info
+
+# Get as JSON
+argocd account get-user-info -o json
+```
+
+**Output:**
+
+```
+Logged In as: admin
+Iss:          argocd
+Sub:          admin
+Groups:       admin-group
+Capabilities: login, apiKey
+```
+
+This shows:
+- Current username
+- JWT issuer
+- JWT subject
+- SSO groups (if applicable)
+- Available capabilities
+
+### update-password
+
+Update account password.
+
+<Tabs>
+  <Tab title="Interactive">
+    Update password with prompts:
+
+    ```bash
+    argocd account update-password
+    ```
+
+    You'll be prompted:
+    ```
+    *** Enter current password:
+    *** Enter new password:
+    *** Confirm new password:
+    Password updated
+    ```
+  </Tab>
+  
+  <Tab title="Non-Interactive">
+    Update password from command line:
+
+    ```bash
+    argocd account update-password \
+      --current-password oldpass123 \
+      --new-password newpass456
+    ```
+  </Tab>
+  
+  <Tab title="Update Other User">
+    Admin can update another user's password:
+
+    ```bash
+    argocd account update-password \
+      --account ci-user \
+      --new-password newpass789
+    ```
+  </Tab>
+</Tabs>
+
+**Key Flags:**
+
+<ParamField path="--account" type="string">
+  Account name (admins only, updates another user)
+</ParamField>
+
+<ParamField path="--current-password" type="string">
+  Current password (required unless admin)
+</ParamField>
+
+<ParamField path="--new-password" type="string">
+  New password
+</ParamField>
+
+<Warning>
+  Strong passwords are recommended. Use at least 12 characters with a mix of uppercase, lowercase, numbers, and symbols.
+</Warning>
+
+### generate-token
+
+Generate authentication token for an account.
+
+```bash
+# Generate token for current account
+argocd account generate-token
+
+# Generate token for specific account
+argocd account generate-token --account ci-user
+
+# Generate with expiration
+argocd account generate-token --expires-in 90d
+
+# Generate with ID for identification
+argocd account generate-token --id github-actions
+
+# Generate for project role
+argocd account generate-token \
+  --account proj:my-project:ci-cd \
+  --expires-in 180d \
+  --id jenkins
+```
+
+**Key Flags:**
+
+<ParamField path="--account" type="string">
+  Account name or project role (format: `proj:PROJECT:ROLE`)
+</ParamField>
+
+<ParamField path="--expires-in" type="duration">
+  Token expiration (e.g., 24h, 30d, 1y). Defaults to no expiration
+</ParamField>
+
+<ParamField path="--id" type="string">
+  Token identifier for easy identification
+</ParamField>
+
+**Output:**
+
+```
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJhcmdvY2QiLCJzdWIiOiJhZG1pbjpsb2dpbiIsIm5iZiI6MTYzOTU4NjQwMCwiaWF0IjoxNjM5NTg2NDAwLCJqdGkiOiJnaXRodWItYWN0aW9ucyJ9.abc123def456
+```
+
+<Note>
+  Save the token securely. It cannot be retrieved later, only regenerated.
+</Note>
+
+### Using Generated Tokens
+
+```bash
+# Save token to environment variable
+TOKEN=$(argocd account generate-token --account ci-user)
+export ARGOCD_AUTH_TOKEN=$TOKEN
+
+# Use with CLI
+argocd app list --auth-token $TOKEN --server cd.example.com
+
+# Use with API
+curl -H "Authorization: Bearer $TOKEN" \
+  https://cd.example.com/api/v1/applications
+```
+
+### list-tokens
+
+List authentication tokens for an account (requires account name).
+
+```bash
+# List tokens for specific account
+argocd account get admin
+
+# Note: Use project role commands for detailed token listing
+argocd proj role list-tokens my-project ci-cd
+```
+
+### delete-token
+
+Delete an authentication token.
+
+```bash
+# Delete token by ID
+argocd account delete-token 1234567890
+
+# Delete for specific account
+argocd account delete-token --account ci-user 9876543210
+
+# For project roles
+argocd proj role delete-token my-project ci-cd 1234567890
+```
+
+**Key Flags:**
+
+<ParamField path="--account" type="string">
+  Account name or project role
+</ParamField>
+
+### can-i
+
+Check if the current user has permission to perform an action.
+
+```bash
+# Check application sync permission
+argocd account can-i sync applications '*'
+
+# Check specific application
+argocd account can-i sync applications 'my-project/my-app'
+
+# Check cluster permissions
+argocd account can-i create clusters '*'
+
+# Check repository permissions
+argocd account can-i update repositories '*'
+
+# Check project permissions
+argocd account can-i get projects '*'
+```
+
+**Syntax:**
+```bash
+argocd account can-i <action> <resource> [object]
+```
+
+**Common Actions:**
+- `get` - View resources
+- `create` - Create new resources
+- `update` - Modify existing resources
+- `delete` - Remove resources
+- `sync` - Synchronize applications
+- `override` - Override parameters
+- `action` - Execute resource actions
+
+**Common Resources:**
+- `applications` - Argo CD applications
+- `applicationsets` - ApplicationSets
+- `clusters` - Cluster credentials
+- `repositories` - Repository connections
+- `projects` - Projects
+- `accounts` - User accounts
+- `certificates` - TLS certificates
+- `gpgkeys` - GPG keys
+
+**Output:**
+
+```
+yes
+```
+
+or
+
+```
+no
+```
+
+### bcrypt
+
+Generate bcrypt hash for a password.
+
+```bash
+# Generate bcrypt hash
+argocd account bcrypt --password mySecurePassword123
+
+# Or with prompt
+argocd account bcrypt
+```
+
+**Output:**
+
+```
+$2a$10$rRyBsGSHK6.uc8fntPwVIuLVHgsAhAX7TcdrqW/XhLkqGnJ8J6UBS
+```
+
+This hash can be used in the `argocd-cm` ConfigMap for local user definitions.
+
+## Account Management
+
+### Local Users vs SSO
+
+Argo CD supports two types of users:
+
+1. **Local Users**: Defined in `argocd-cm` ConfigMap
+2. **SSO Users**: Authenticated via OIDC/SAML
+
+### Managing Local Users
+
+Local users are defined in the `argocd-cm` ConfigMap:
+
+```yaml argocd-cm.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+  namespace: argocd
+data:
+  # Add local users
+  accounts.alice: apiKey, login
+  accounts.bob: apiKey
+  accounts.ci-user: apiKey
+```
+
+Capabilities:
+- `login` - Can log in via UI/CLI
+- `apiKey` - Can generate API tokens
+
+Then set passwords in `argocd-secret`:
+
+```bash
+# Generate password hash
+PASSWORD_HASH=$(argocd account bcrypt --password alicePassword123)
+
+# Update secret
+kubectl patch secret argocd-secret -n argocd \
+  -p '{"stringData": {
+    "accounts.alice.password": "'$PASSWORD_HASH'"
+  }}'
+```
+
+## Common Workflows
+
+### First-Time Setup
+
+```bash
+# 1. Get initial admin password
+argocd admin initial-password
+
+# 2. Login
+argocd login cd.example.com --username admin
+
+# 3. Update admin password
+argocd account update-password
+
+# 4. Verify update
+argocd account get-user-info
+```
+
+### Create Service Account for CI/CD
+
+```bash
+# 1. Create local user in argocd-cm
+kubectl patch configmap argocd-cm -n argocd --type merge \
+  -p '{"data":{"accounts.ci-deployer":"apiKey"}}'
+
+# 2. Generate password hash
+PASSWORD_HASH=$(argocd account bcrypt --password secure-ci-password)
+
+# 3. Set password in secret
+kubectl patch secret argocd-secret -n argocd \
+  -p '{"stringData":{"accounts.ci-deployer.password":"'$PASSWORD_HASH'"}}'
+
+# 4. Restart Argo CD server to apply changes
+kubectl rollout restart deployment argocd-server -n argocd
+
+# 5. Wait for rollout
+kubectl rollout status deployment argocd-server -n argocd
+
+# 6. Login as new user
+argocd login cd.example.com --username ci-deployer
+
+# 7. Generate token
+TOKEN=$(argocd account generate-token --account ci-deployer --expires-in 365d --id github-actions)
+
+echo "CI/CD Token: $TOKEN"
+echo "Save this token securely!"
+```
+
+### Configure RBAC for User
+
+After creating a user, configure permissions in `argocd-rbac-cm`:
+
+```yaml argocd-rbac-cm.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-rbac-cm
+  namespace: argocd
+data:
+  policy.csv: |
+    # Grant ci-deployer sync permissions
+    p, ci-deployer, applications, sync, */*, allow
+    p, ci-deployer, applications, get, */*, allow
+    
+    # Grant alice admin permissions on specific project
+    p, alice, applications, *, my-project/*, allow
+    
+    # Grant bob read-only access
+    p, bob, applications, get, */*, allow
+    p, bob, clusters, get, *, allow
+```
+
+### Rotate CI/CD Token
+
+```bash
+# 1. List existing tokens
+argocd account get ci-deployer
+
+# 2. Generate new token
+NEW_TOKEN=$(argocd account generate-token \
+  --account ci-deployer \
+  --expires-in 365d \
+  --id github-actions-2024)
+
+# 3. Update CI/CD system with new token
+echo "New token: $NEW_TOKEN"
+
+# 4. Delete old token after confirming new one works
+argocd account delete-token --account ci-deployer <old-token-id>
+```
+
+### Audit User Permissions
+
+```bash
+#!/bin/bash
+# audit-permissions.sh
+
+USERS=("admin" "alice" "bob" "ci-deployer")
+ACTIONS=("get" "sync" "delete" "update" "create")
+RESOURCES=("applications" "clusters" "repositories" "projects")
+
+for user in "${USERS[@]}"; do
+  echo "=== Permissions for $user ==="
+  for resource in "${RESOURCES[@]}"; do
+    echo "  $resource:"
+    for action in "${ACTIONS[@]}"; do
+      result=$(argocd account can-i $action $resource '*' 2>&1)
+      if [[ $result == "yes" ]]; then
+        echo "    ✓ $action"
+      fi
+    done
+  done
+  echo ""
+done
+```
+
+### Temporary Access Token
+
+```bash
+# Generate short-lived token for external contractor
+TEMP_TOKEN=$(argocd account generate-token \
+  --account contractor \
+  --expires-in 7d \
+  --id contractor-temp-access)
+
+echo "Temporary token (expires in 7 days): $TEMP_TOKEN"
+
+# Send token securely to contractor
+# Token will automatically expire after 7 days
+```
+
+## Security Best Practices
+
+<Note>
+  - **Strong Passwords**: Use at least 12 characters with complexity
+  - **Token Expiration**: Always set expiration for tokens (e.g., 90d)
+  - **Token IDs**: Use descriptive IDs to track token usage
+  - **Regular Rotation**: Rotate tokens every 90 days
+  - **Principle of Least Privilege**: Grant minimum required permissions
+  - **Audit Logs**: Monitor account usage via Argo CD audit logs
+  - **SSO Preferred**: Use SSO instead of local users for human access
+  - **Service Accounts**: Use dedicated accounts for automation
+  - **Remove Unused Accounts**: Delete or disable accounts no longer needed
+  - **Secure Token Storage**: Store tokens in secrets managers (Vault, etc.)
+</Note>
+
+## Troubleshooting
+
+### Password Issues
+
+```bash
+# Reset admin password (requires Kubernetes access)
+kubectl delete secret argocd-initial-admin-secret -n argocd
+kubectl rollout restart deployment argocd-server -n argocd
+
+# Get new initial password
+argocd admin initial-password
+
+# Update to custom password
+argocd account update-password
+```
+
+### Token Not Working
+
+```bash
+# Verify token is valid
+argocd account get-user-info --auth-token $TOKEN
+
+# Check token permissions
+argocd account can-i get applications '*' --auth-token $TOKEN
+
+# Regenerate token if expired
+NEW_TOKEN=$(argocd account generate-token --account ci-user)
+```
+
+### Permission Denied
+
+```bash
+# Check current permissions
+argocd account can-i sync applications '*'
+
+# Verify RBAC configuration
+kubectl get configmap argocd-rbac-cm -n argocd -o yaml
+
+# Check if account exists
+argocd account list
+
+# Get user info
+argocd account get-user-info
+```
+
+### Account Not Found
+
+```bash
+# Verify account exists in ConfigMap
+kubectl get configmap argocd-cm -n argocd -o yaml | grep accounts
+
+# Restart server after adding account
+kubectl rollout restart deployment argocd-server -n argocd
+```
+
+## Environment Variables
+
+<ParamField path="ARGOCD_AUTH_TOKEN" type="string">
+  Authentication token to use instead of login
+</ParamField>
+
+<ParamField path="ARGOCD_USERNAME" type="string">
+  Default username for authentication
+</ParamField>
+
+<ParamField path="ARGOCD_PASSWORD" type="string">
+  Default password for authentication (not recommended)
+</ParamField>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="CLI Overview" icon="terminal" href="/cli/overview">
+    Learn about authentication and configuration
+  </Card>
+  
+  <Card title="Admin Commands" icon="user-shield" href="/cli/admin">
+    Administrative operations
+  </Card>
+</CardGroup>

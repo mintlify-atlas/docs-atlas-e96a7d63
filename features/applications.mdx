@@ -1,0 +1,263 @@
+---
+title: 'Applications'
+description: 'Understanding Argo CD Application CRD structure and lifecycle'
+icon: 'cube'
+---
+
+The Application CRD is the core resource in Argo CD that represents a deployed application. It defines the relationship between a source repository and a Kubernetes cluster, along with sync policies and configuration options.
+
+## Application CRD Structure
+
+An Application is a Kubernetes Custom Resource Definition (CRD) that declaratively defines a deployed application instance.
+
+### Basic Application Manifest
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: guestbook
+  namespace: argocd
+  # Add finalizer for cascading deletion
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  # The project the application belongs to
+  project: default
+  
+  # Source of the application manifests
+  source:
+    repoURL: https://github.com/argoproj/argocd-example-apps.git
+    targetRevision: HEAD
+    path: guestbook
+  
+  # Destination cluster and namespace
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: guestbook
+```
+
+## Core Components
+
+### Source Configuration
+
+The `source` field defines where your application manifests are stored:
+
+<CodeGroup>
+```yaml Git Repository
+source:
+  repoURL: https://github.com/argoproj/argocd-example-apps.git
+  targetRevision: HEAD  # branch, tag, or commit SHA
+  path: guestbook       # directory path in repo
+```
+
+```yaml Helm Chart
+source:
+  repoURL: https://charts.helm.sh/stable
+  chart: nginx
+  targetRevision: 1.2.3
+  helm:
+    releaseName: my-nginx
+    valueFiles:
+      - values-prod.yaml
+```
+
+```yaml Kustomize
+source:
+  repoURL: https://github.com/argoproj/argocd-example-apps.git
+  targetRevision: HEAD
+  path: kustomize-guestbook
+  kustomize:
+    namePrefix: prod-
+    commonLabels:
+      env: production
+```
+</CodeGroup>
+
+### Destination Configuration
+
+The `destination` field specifies where the application should be deployed:
+
+```yaml
+destination:
+  # Cluster API URL
+  server: https://kubernetes.default.svc
+  # Or use cluster name
+  # name: in-cluster
+  
+  # Target namespace
+  namespace: guestbook
+```
+
+<Note>
+The namespace will only be set for namespace-scoped resources that have not set a value for `.metadata.namespace`.
+</Note>
+
+## Multi-Source Applications
+
+Starting with Argo CD v2.6, applications can have multiple sources:
+
+```yaml
+spec:
+  sources:
+    - repoURL: https://github.com/org/app-manifests.git
+      targetRevision: HEAD
+      path: manifests
+    - repoURL: https://github.com/org/app-values.git
+      targetRevision: main
+      path: helm-values
+      ref: values-repo
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: my-app
+```
+
+## Application Status
+
+The Application status provides real-time information about the deployed state:
+
+### Health Status
+
+<ResponseField name="health.status" type="string">
+  Current health of the application. Possible values:
+  - `Healthy` - All resources are healthy
+  - `Progressing` - Application is being deployed or updated
+  - `Degraded` - One or more resources are unhealthy
+  - `Suspended` - Application is suspended
+  - `Missing` - Resources are missing from the cluster
+  - `Unknown` - Health status cannot be determined
+</ResponseField>
+
+### Sync Status
+
+<ResponseField name="sync.status" type="string">
+  Comparison result between live state and desired state:
+  - `Synced` - Live state matches desired state
+  - `OutOfSync` - Live state differs from desired state
+  - `Unknown` - Sync status cannot be determined
+</ResponseField>
+
+## Application Lifecycle
+
+### Creation
+
+Applications can be created via:
+
+<Steps>
+  <Step title="Declaratively via kubectl">
+    ```bash
+    kubectl apply -f application.yaml
+    ```
+  </Step>
+  
+  <Step title="Using Argo CD CLI">
+    ```bash
+    argocd app create guestbook \
+      --repo https://github.com/argoproj/argocd-example-apps.git \
+      --path guestbook \
+      --dest-server https://kubernetes.default.svc \
+      --dest-namespace guestbook
+    ```
+  </Step>
+  
+  <Step title="Through the Web UI">
+    Navigate to Applications → New App and fill in the form
+  </Step>
+</Steps>
+
+### Sync Operation
+
+A sync operation deploys the desired state to the target cluster:
+
+```bash
+# Manual sync
+argocd app sync guestbook
+
+# Sync with options
+argocd app sync guestbook --prune --force
+```
+
+### Deletion
+
+When an Application is deleted, resources are handled based on the finalizer:
+
+```yaml
+metadata:
+  finalizers:
+    # Foreground cascading deletion (default)
+    - resources-finalizer.argocd.argoproj.io
+    # Or background cascading deletion
+    # - resources-finalizer.argocd.argoproj.io/background
+```
+
+<Warning>
+Without a finalizer, deleting the Application CR will NOT delete the deployed resources from the cluster.
+</Warning>
+
+## Ignore Differences
+
+You can configure Argo CD to ignore certain differences during comparison:
+
+```yaml
+spec:
+  ignoreDifferences:
+    # Ignore replicas field in Deployments
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+    
+    # Ignore specific ConfigMap data
+    - kind: ConfigMap
+      jqPathExpressions:
+        - '.data["config.yaml"]'
+    
+    # Ignore fields managed by specific controllers
+    - group: "*"
+      kind: "*"
+      managedFieldsManagers:
+        - kube-controller-manager
+```
+
+## Revision History
+
+Argo CD maintains a history of sync operations:
+
+```yaml
+spec:
+  # Limit the number of stored revisions (default: 10)
+  revisionHistoryLimit: 10
+```
+
+View sync history:
+
+```bash
+argocd app history guestbook
+```
+
+## Application Information
+
+Add custom metadata visible in the UI:
+
+```yaml
+spec:
+  info:
+    - name: 'Documentation'
+      value: 'https://docs.example.com'
+    - name: 'Contact'
+      value: 'team@example.com'
+```
+
+## Resource Tracking
+
+Argo CD tracks application resources using labels and annotations. The default tracking method uses the `app.kubernetes.io/instance` label:
+
+```yaml
+metadata:
+  labels:
+    app.kubernetes.io/instance: guestbook
+```
+
+<Card title="Next Steps" icon="arrow-right" href="/features/sync-strategies">
+  Learn about automated sync policies and sync strategies
+</Card>
